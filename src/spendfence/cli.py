@@ -582,12 +582,14 @@ def _sorted_desc(mapping: dict[str, Decimal]) -> dict[str, Decimal]:
     """Highest spend first; ties broken by name so output is reproducible."""
     return dict(sorted(mapping.items(), key=lambda kv: (-kv[1], kv[0])))
 
+
 def _limited_sorted(mapping: dict[str, Decimal], limit: int | None) -> dict[str, float]:
     """Highest-spend-first rows as JSON floats, truncated to ``limit`` when set."""
     rows = list(_sorted_desc(mapping).items())
     if limit is not None:
         rows = rows[:limit]
     return {k: _round_float(v) for k, v in rows}
+
 
 def _print_attribution(
     title: str,

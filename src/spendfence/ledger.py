@@ -23,6 +23,7 @@ import os
 from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import TextIO
 
 from .errors import LedgerError
 
@@ -227,7 +228,7 @@ class LedgerWriter:
 
     def __init__(self, path: str | os.PathLike[str]) -> None:
         self.path = _prepare(path)
-        self._handle = None
+        self._handle: TextIO | None = None
         self._prev_hash = GENESIS
         self._appended = 0
 
@@ -274,7 +275,10 @@ class LedgerWriter:
         record["prev_hash"] = self._prev_hash
         record["hash"] = record_digest(self._prev_hash, payload)
         self._handle.write(canonical_json(record) + "\n")
-        self._prev_hash = record["hash"]
+        new_hash = record["hash"]
+        if not isinstance(new_hash, str):
+            raise LedgerError("record hash must be str")
+        self._prev_hash = new_hash
         self._appended += 1
         return record
 

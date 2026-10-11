@@ -132,8 +132,12 @@ def _validate_warn_pct(warn_pct: object) -> int:
         )
     if isinstance(warn_pct, float) and not warn_pct.is_integer():
         raise BudgetError(f"warning percentage must be a whole number, got {warn_pct}")
+    if not isinstance(warn_pct, (int, str)):
+        raise BudgetError(
+            f"warning percentage must be a whole number, got {warn_pct!r}"
+        ) from None
     try:
-        pct = int(warn_pct)  # type: ignore[arg-type]
+        pct = int(warn_pct)
     except (TypeError, ValueError):
         raise BudgetError(
             f"warning percentage must be a whole number, got {warn_pct!r}"
