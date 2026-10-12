@@ -451,6 +451,13 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
+    top: int | None = None
+    if args.top is not None:
+        if not re.fullmatch(r"[1-9][0-9]*", args.top.strip()):
+            _err(f"error: --top must be a positive integer (got {args.top!r})")
+            return EXIT_BREACH
+        top = int(args.top)
+
     records = _read_ledger(verify=True)
     now = datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
@@ -503,6 +510,16 @@ def cmd_status(args: argparse.Namespace) -> int:
     for budget, spend in pairs:
         projection = _projection(spend, budget["cap_usd"], burn)
         _out(f"  {_budget_label(budget):<24} {projection}")
+
+    by_session: dict[str, Decimal] = {}
+    for record in records:
+        if project and record.get("project") != project:
+            continue
+        name = str(record.get("session") or "unknown")
+        by_session[name] = by_session.get(name, Decimal(0)) + ledger_mod.record_cost(
+            record
+        )
+    _print_attribution("sessions", "SESSION", by_session, top)
     return EXIT_OK
 
 
@@ -564,7 +581,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     _out(f"spend report — {scope} — last {window}")
     _out(f"total: ${_usd(total, 6)}  across {len(records)} record(s)")
 
-    _print_attribution("top sessions", "SESSION", by_session, top)
+    _print_attribution("sessions", "SESSION", by_session, top)
     _print_attribution("top models", "MODEL", by_model, top)
 
     _out("")
@@ -923,6 +940,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     status_parser.add_argument("--session", default=None)
     status_parser.add_argument("--project", default=None)
+    status_parser.add_argument(
+        "--top",
+        default=None,
+        help="limit the sessions table to the top N rows by spend (default: all)",
+    )
     status_parser.set_defaults(func=cmd_status)
 
     # report
