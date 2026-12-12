@@ -455,7 +455,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     if args.top is not None:
         if not re.fullmatch(r"[1-9][0-9]*", args.top.strip()):
             _err(f"error: --top must be a positive integer (got {args.top!r})")
-            return EXIT_BREACH
+            return EXIT_ERROR
         top = int(args.top)
 
     records = _read_ledger(verify=True)

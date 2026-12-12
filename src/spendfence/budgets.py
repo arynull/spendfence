@@ -23,6 +23,7 @@ import json
 import os
 import re
 import tempfile
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
@@ -46,6 +47,7 @@ _VERSION = 1
 #: Key stored for ``global`` budgets, which ignore any key the user passed.
 GLOBAL_KEY = ""
 
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WEEK_RE = re.compile(r"^\d{4}-W(0[1-9]|[1-4][0-9]|5[0-3])$")
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -83,15 +85,39 @@ def normalize_scope(scope: object) -> str:
     return cleaned
 
 
+def _validate_day_key(key: object) -> str:
+    if isinstance(key, str) and _DAY_RE.match(key.strip()):
+        try:
+            date.fromisoformat(key.strip())
+        except ValueError:
+            pass
+        else:
+            return key.strip()
+    raise BudgetError(f"a day budget needs a real date key like 2026-10-11, got {key!r}")
+
+
 def _validate_week_key(key: object) -> str:
     if isinstance(key, str) and _WEEK_RE.match(key.strip()):
-        return key.strip()
+        cleaned = key.strip()
+        try:
+            # Not every year has a week 53.
+            date.fromisocalendar(int(cleaned[:4]), int(cleaned[6:]), 1)
+        except ValueError:
+            pass
+        else:
+            return cleaned
     raise BudgetError(f"a week budget needs an ISO week key like 2026-W41, got {key!r}")
 
 
 def _validate_month_key(key: object) -> str:
     if isinstance(key, str) and _MONTH_RE.match(key.strip()):
-        return key.strip()
+        cleaned = key.strip()
+        try:
+            date(int(cleaned[:4]), int(cleaned[5:]), 1)
+        except ValueError:
+            pass
+        else:
+            return cleaned
     raise BudgetError(f"a month budget needs a month key like 2026-10, got {key!r}")
 
 
@@ -103,6 +129,8 @@ def normalize_key(scope: str, key: object) -> str:
     """
     if scope == "global":
         return GLOBAL_KEY
+    if scope == "day":
+        return _validate_day_key(key)
     if scope == "week":
         return _validate_week_key(key)
     if scope == "month":
