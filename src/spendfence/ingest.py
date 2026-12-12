@@ -424,6 +424,7 @@ def ingest_file(
     parser: _Parser | None = None
     sample: object = None
 
+    pending: list[dict] = []
     with LedgerWriter(target_ledger) as writer:
         for line_number, raw in enumerate(iter_log_lines(path), start=1):
             if not raw.strip():
@@ -478,19 +479,24 @@ def ingest_file(
             cost = cost_usd(
                 model, input_tokens, output_tokens, cache_read, cache_write, table=table
             )
-            writer.append(
-                ts=str(stamp)
-                if isinstance(stamp, str) and stamp.strip()
-                else _utc_now(),
-                session=session_label,
-                project=project_label,
-                model=model,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                cache_read=cache_read,
-                cache_write=cache_write,
-                cost_usd=cost,
+            pending.append(
+                {
+                    "ts": str(stamp)
+                    if isinstance(stamp, str) and stamp.strip()
+                    else _utc_now(),
+                    "session": session_label,
+                    "project": project_label,
+                    "model": model,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "cache_read": cache_read,
+                    "cache_write": cache_write,
+                    "cost_usd": cost,
+                }
             )
+
+        for record in pending:
+            writer.append(**record)
             written += 1
 
     if parser is None:
