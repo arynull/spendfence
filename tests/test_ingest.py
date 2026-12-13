@@ -1,7 +1,7 @@
 import pytest
 
 from spendfence.errors import PricingError
-from spendfence.ingest import ingest_file
+from spendfence.ingest import ingest_file, parse_codex, parse_openai
 
 GOOD = '{"model": "gpt-4o", "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}'
 BAD = '{"model": "no-such-model", "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}'
@@ -27,3 +27,20 @@ def test_ingest_writes_every_record(tmp_path):
 
     assert (written, skipped) == (2, 0)
     assert len(ledger.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_openai_cached_tokens_not_double_counted():
+    openai = parse_openai(
+        {"model": "gpt-4o", "usage": {"prompt_tokens": 3000,
+         "completion_tokens": 400,
+         "prompt_tokens_details": {"cached_tokens": 1200}}}
+    )
+    assert openai["input_tokens"] == 1800
+    assert openai["cache_read"] == 1200
+
+    codex = parse_codex(
+        {"model": "gpt-5", "usage": {"input_tokens": 3000,
+         "output_tokens": 400, "cached_input_tokens": 1200}}
+    )
+    assert codex["input_tokens"] == 1800
+    assert codex["cache_read"] == 1200

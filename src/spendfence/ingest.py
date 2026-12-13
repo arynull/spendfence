@@ -198,6 +198,8 @@ def parse_codex(line: object) -> _Record | None:
     if input_tokens is None and output_tokens is None:
         return None
     cache_read = _as_int(usage.get("cached_input_tokens"))
+    if input_tokens is not None and cache_read:
+        input_tokens = max(0, input_tokens - cache_read)
     return _build(
         payload.get("model"),
         input_tokens,
@@ -213,8 +215,9 @@ def parse_openai(line: object) -> _Record | None:
 
     Expects a top-level ``usage`` with ``prompt_tokens``/``completion_tokens``
     (plus the optional ``prompt_tokens_details.cached_tokens``) and a top-level
-    ``model``. Cached tokens are billed as cache reads, the same treatment the
-    Codex path gives ``cached_input_tokens``.
+    ``model``. ``prompt_tokens`` already includes the cached tokens, so they
+    are subtracted from input and billed once, as cache reads — the same
+    treatment the Codex path gives ``cached_input_tokens``.
     """
     payload = _loads(line)
     if payload is None:
@@ -227,6 +230,8 @@ def parse_openai(line: object) -> _Record | None:
     if input_tokens is None and output_tokens is None:
         return None
     cache_read = _as_int(_dig(usage, "prompt_tokens_details.cached_tokens"))
+    if input_tokens is not None and cache_read:
+        input_tokens = max(0, input_tokens - cache_read)
     return _build(
         payload.get("model"),
         input_tokens,

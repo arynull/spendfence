@@ -100,9 +100,11 @@ OpenAI Chat Completions / Responses logs are read as one line per completion:
 {"model":"gpt-4o","usage":{"prompt_tokens":3000,"completion_tokens":400,"prompt_tokens_details":{"cached_tokens":1200}}}
 ```
 
-`usage.prompt_tokens` becomes input tokens, `usage.completion_tokens` output
-tokens, and `usage.prompt_tokens_details.cached_tokens` cache reads — priced
-from the cache-read column, like every other shape. `auto` picks this shape up
+`usage.completion_tokens` becomes output tokens and
+`usage.prompt_tokens_details.cached_tokens` cache reads, priced from the
+cache-read column like every other shape. `usage.prompt_tokens` already
+includes the cached tokens, so input tokens are what remains after
+subtracting them — cached tokens are billed once, not twice. `auto` picks this shape up
 on its own; `--shape openai` forces it.
 
 Unparseable lines are counted and reported, not fatal:
