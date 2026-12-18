@@ -442,11 +442,14 @@ def ingest_file(
                 note(f"line {line_number}: not a JSON object")
                 continue
 
-            if parser is None:
-                # Auto mode keeps sniffing line after line until one of them
-                # identifies the shape; an explicit --format resolves at once.
-                if not resolved and auto_mode:
-                    resolved = detect_shape(payload) or ""
+            if auto_mode:
+                resolved = detect_shape(payload) or ""
+                parser = {
+                    "claude-code": parse_claude_code,
+                    "codex": parse_codex,
+                    "openai": parse_openai,
+                }.get(resolved)
+            elif parser is None:
                 if resolved == "generic":
                     parser = lambda obj, _m=mapping: parse_generic(obj, _m)
                 elif resolved == "claude-code":
@@ -465,7 +468,7 @@ def ingest_file(
                 note(f"line {line_number}: no recognizable token usage")
                 if sample is None:
                     sample = payload
-                if examined >= DETECT_WINDOW:
+                if examined >= DETECT_WINDOW and not pending:
                     raise _unknown_shape_error(path, sample)
                 continue
 
@@ -504,7 +507,7 @@ def ingest_file(
             writer.append(**record)
             written += 1
 
-    if parser is None:
+    if parser is None and not pending:
         # The file had lines but none identified a known shape. Never report a
         # clean run that metered nothing — that is the silent-misparse failure.
         if nonblank == 0:
