@@ -44,3 +44,20 @@ def test_openai_cached_tokens_not_double_counted():
     )
     assert codex["input_tokens"] == 1800
     assert codex["cache_read"] == 1200
+
+
+def test_auto_shape_sniffs_each_line(tmp_path):
+    log = tmp_path / "log.jsonl"
+    log.write_text(
+        '{"model": "claude-sonnet-4", "message": {"usage": '
+        '{"input_tokens": 100, "output_tokens": 10}}}\n'
+        f"{GOOD}\n"
+        '{"model": "gpt-4o", "usage": {"input_tokens": 100, '
+        '"output_tokens": 10}}\n',
+        encoding="utf-8",
+    )
+    ledger = tmp_path / "ledger.jsonl"
+
+    written, skipped = ingest_file(log, ledger_path=ledger)
+
+    assert (written, skipped) == (3, 0)
