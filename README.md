@@ -7,6 +7,8 @@ answers it entirely offline, from logs already on your disk. Caps can be enforce
 per session, per project, per day, per week, per month, or globally; `spendfence check` is a
 non-zero-exit gate you can put in front of a job or in CI.
 
+![spendfence demo](assets/demo.gif)
+
 It never makes a network request, never phones home, and never runs the code it
 is measuring.
 
