@@ -12,7 +12,7 @@ is measuring.
 
 ## Install
 
-From PyPI, once published:
+From PyPI:
 
 ```console
 $ pip install spendfence
