@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .errors import IngestError
-from .ledger import LedgerWriter
+from .ledger import LedgerWriter, is_parseable_ts
 from .pricing import DEFAULT_MODEL, cost_usd, load_pricing
 
 #: How many non-blank lines ``shape="auto"`` examines before giving up.
@@ -384,7 +384,9 @@ def ingest_file(
     few reasons go to ``errors_out`` when given).
 
     Raises :class:`~spendfence.errors.IngestError` when the format cannot be
-    identified, and :class:`~spendfence.errors.PricingError` when a model has no
+    identified or a line carries a timestamp that is not ISO 8601 (day, week,
+    and month caps bucket by that stamp, so an unreadable one would hide the
+    spend from them), and :class:`~spendfence.errors.PricingError` when a model has no
     price — a wrong price would poison every later report, so the run stops.
     """
     from . import state
@@ -484,6 +486,11 @@ def ingest_file(
             cache_read = _count(record, "cache_read")
             cache_write = _count(record, "cache_write")
             stamp = record.get("ts")
+            if stamp is not None and not is_parseable_ts(stamp):
+                raise IngestError(
+                    f"line {line_number}: unparseable timestamp {stamp!r}; "
+                    "expected ISO 8601 like 2026-10-02T09:00:00Z"
+                )
             cost = cost_usd(
                 model, input_tokens, output_tokens, cache_read, cache_write, table=table
             )
