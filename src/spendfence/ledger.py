@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 from collections.abc import Iterator
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TextIO
@@ -127,6 +128,25 @@ def make_payload(
     }
 
 
+def is_parseable_ts(value: object) -> bool:
+    """True when ``value`` is an ISO 8601 timestamp the roll-ups can read.
+
+    Day/week/month budgets bucket records by parsing ``ts``; a stamp they
+    cannot parse would drop the record out of those caps entirely, so it
+    must never reach the ledger.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return False
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
 def record_cost(record: dict) -> Decimal:
     """Exact dollar amount for a record read back from the ledger."""
     return Decimal(str(record.get("cost_usd", "0")))
@@ -148,6 +168,8 @@ def validate_record(record: dict) -> list[str]:
             continue
         if value < 0:
             reasons.append(f"field '{name}' is negative")
+    if "ts" in record and not is_parseable_ts(record["ts"]):
+        reasons.append("field 'ts' is not an ISO 8601 timestamp")
     if "cost_usd" not in record:
         pass
     else:
@@ -387,6 +409,7 @@ __all__ = [
     "LedgerWriter",
     "append_record",
     "canonical_json",
+    "is_parseable_ts",
     "iter_records",
     "make_payload",
     "read_records",

@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from spendfence.errors import PricingError
+from spendfence.errors import IngestError, PricingError
 from spendfence.ingest import ingest_file, parse_codex, parse_openai
 
 GOOD = '{"model": "gpt-4o", "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}'
@@ -61,3 +63,34 @@ def test_auto_shape_sniffs_each_line(tmp_path):
     written, skipped = ingest_file(log, ledger_path=ledger)
 
     assert (written, skipped) == (3, 0)
+
+
+def test_unparseable_timestamp_refuses_ingest(tmp_path):
+    bad_ts = (
+        '{"timestamp": "not-a-date", "model": "gpt-4o", '
+        '"usage": {"prompt_tokens": 1000, "completion_tokens": 100}}'
+    )
+    log = tmp_path / "log.jsonl"
+    log.write_text(f"{GOOD}\n{bad_ts}\n{GOOD}\n", encoding="utf-8")
+    ledger = tmp_path / "ledger.jsonl"
+
+    with pytest.raises(IngestError, match="line 2: unparseable timestamp"):
+        ingest_file(log, ledger_path=ledger)
+
+    assert not ledger.exists() or ledger.read_text(encoding="utf-8") == ""
+
+
+def test_valid_timestamp_is_kept(tmp_path):
+    line = (
+        '{"timestamp": "2026-10-02T09:00:00Z", "model": "gpt-4o", '
+        '"usage": {"prompt_tokens": 1000, "completion_tokens": 100}}'
+    )
+    log = tmp_path / "log.jsonl"
+    log.write_text(f"{line}\n", encoding="utf-8")
+    ledger = tmp_path / "ledger.jsonl"
+
+    written, skipped = ingest_file(log, ledger_path=ledger)
+
+    assert (written, skipped) == (1, 0)
+    record = json.loads(ledger.read_text(encoding="utf-8"))
+    assert record["ts"] == "2026-10-02T09:00:00Z"
