@@ -185,20 +185,24 @@ _VENDOR_PREFIXES = (
 def _to_decimal(value: object, *, what: str) -> Decimal:
     """Coerce a price/token value to :class:`Decimal` without float drift."""
     if isinstance(value, Decimal):
-        return value
-    if isinstance(value, bool):
+        dec = value
+    elif isinstance(value, bool):
         raise PricingError(f"{what} must be a number, got {value!r}")
-    if isinstance(value, int):
-        return Decimal(value)
-    if isinstance(value, float):
+    elif isinstance(value, int):
+        dec = Decimal(value)
+    elif isinstance(value, float):
         # str() first: Decimal(0.1) would carry the binary approximation.
-        return Decimal(str(value))
-    if isinstance(value, str):
+        dec = Decimal(str(value))
+    elif isinstance(value, str):
         try:
-            return Decimal(value.strip())
+            dec = Decimal(value.strip())
         except InvalidOperation:
             raise PricingError(f"{what} is not a number: {value!r}") from None
-    raise PricingError(f"{what} must be a number, got {type(value).__name__}")
+    else:
+        raise PricingError(f"{what} must be a number, got {type(value).__name__}")
+    if not dec.is_finite():
+        raise PricingError(f"{what} must be a finite number, got {value!r}")
+    return dec
 
 
 def default_table() -> dict[str, dict[str, Decimal]]:
@@ -265,6 +269,17 @@ def _read_pricing_entries(
             raise PricingError(
                 f"pricing entry for {model!r} must be a JSON object of price fields"
             )
+        unknown = sorted(set(row) - set(PRICE_FIELDS))
+        if unknown:
+            raise PricingError(
+                f"pricing entry for {model!r} has unknown field(s) "
+                f"{', '.join(unknown)}; expected {', '.join(PRICE_FIELDS)}"
+            )
+        if not row:
+            raise PricingError(
+                f"pricing entry for {model!r} sets no prices; "
+                "remove it or give it input_per_1m and output_per_1m"
+            )
     return {str(model): row for model, row in payload.items()}
 
 
@@ -294,8 +309,11 @@ def load_pricing(
 ) -> dict[str, dict[str, Decimal]]:
     """Merge the user's pricing file over :data:`DEFAULT_PRICING`.
 
-    Missing file (or an empty one) means "defaults only". A model may override
-    just the fields it cares about; the rest fall back to the default row.
+    Missing file (or an empty one) means "defaults only". A model with a
+    shipped default may override just the fields it cares about; the rest
+    fall back to the default row. A brand-new model must price both input
+    and output — a missing side would meter at $0 — and its cache fields
+    default to the input price, same as ``models set`` assumes.
     """
     table = default_table()
     payload = _read_pricing_entries(path)
@@ -304,7 +322,11 @@ def load_pricing(
 
     for model, row in payload.items():
         # _read_pricing_entries has already checked that row is a dict.
-        merged = dict(table.get(model, {field: Decimal(0) for field in PRICE_FIELDS}))
+        # Merge over whatever the name resolves to (exact, case variant,
+        # alias, dated variant) so a partial override cannot zero the
+        # fields it does not mention.
+        base_key = resolve_model(table, model)
+        merged = dict(table[base_key]) if base_key is not None else {}
         for field in PRICE_FIELDS:
             if field not in row:
                 continue
@@ -314,6 +336,20 @@ def load_pricing(
                     f"pricing for {model}: {field} cannot be negative ({price})"
                 )
             merged[field] = price
+        if base_key is None:
+            missing = [
+                field
+                for field in ("input_per_1m", "output_per_1m")
+                if field not in merged
+            ]
+            if missing:
+                raise PricingError(
+                    f"pricing for new model {model!r} is missing "
+                    f"{' and '.join(missing)}; with no shipped default to fall "
+                    "back on, the missing side would meter at $0"
+                )
+            for field in ("cache_read_per_1m", "cache_write_per_1m"):
+                merged.setdefault(field, merged["input_per_1m"])
         table[model] = merged
     return table
 
@@ -331,6 +367,11 @@ def save_pricing(
     for model, row in table.items():
         payload[str(model)] = {}
         for field, value in row.items():
+            if field not in PRICE_FIELDS:
+                raise PricingError(
+                    f"pricing for {model}: unknown field {field!r}; "
+                    f"expected {', '.join(PRICE_FIELDS)}"
+                )
             dec = _to_decimal(value, what=f"pricing for {model}: {field}")
             if dec < 0:
                 raise PricingError(
@@ -441,7 +482,12 @@ def cost_usd(
         if tokens < 0:
             raise PricingError(f"token count for {key} cannot be negative ({tokens})")
         total += tokens * prices[field]
-    return (total / TOKENS_PER_UNIT).quantize(COST_QUANT, rounding=ROUND_HALF_UP)
+    try:
+        return (total / TOKENS_PER_UNIT).quantize(COST_QUANT, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise PricingError(
+            f"computed cost for {key} is out of range; check its pricing"
+        ) from None
 
 
 def format_usd(amount: Decimal | float | str, places: int = 2) -> str:
