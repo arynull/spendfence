@@ -97,9 +97,14 @@ def _as_cost(value: object) -> str:
         raise LedgerError(
             f"ledger field cost_usd must be a number, got {type(value).__name__}"
         )
+    if not dec.is_finite():
+        raise LedgerError(f"ledger field cost_usd must be a finite number, got {value!r}")
     if dec < 0:
         raise LedgerError(f"ledger field cost_usd cannot be negative ({dec})")
-    return f"{dec.quantize(_COST_QUANT):f}"
+    try:
+        return f"{dec.quantize(_COST_QUANT):f}"
+    except InvalidOperation:
+        raise LedgerError(f"ledger field cost_usd is out of range ({dec})") from None
 
 
 def make_payload(
