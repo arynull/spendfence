@@ -35,6 +35,9 @@ SHAPES = ("auto", "claude-code", "codex", "openai", "generic")
 #: Default session/project labels when the caller does not name them.
 UNKNOWN_LABEL = "unknown"
 
+#: Logical names a generic field map may use.
+FIELD_MAP_KEYS = ("input", "output", "model", "cache_read", "cache_write")
+
 #: Text used in errors so the user learns which field was missing.
 EXPECTED_FIELDS = (
     "message.usage.input_tokens (claude-code shape), "
@@ -242,17 +245,51 @@ def parse_openai(line: object) -> _Record | None:
     )
 
 
+def _validate_field_map(mapping: dict) -> dict[str, str]:
+    cleaned: dict[str, str] = {}
+    for key, path in mapping.items():
+        if not isinstance(key, str) or not key.strip():
+            raise IngestError(
+                f"field map entry {key!r} needs a key, e.g. input=usage.in"
+            )
+        name = key.strip()
+        if not isinstance(path, str) or not path.strip():
+            raise IngestError(
+                f"field map entry {key!r} needs a dotted path, e.g. input=usage.in"
+            )
+        if name in cleaned:
+            raise IngestError(f"field map key {name!r} is given twice")
+        cleaned[name] = path.strip()
+    unknown = sorted(str(key) for key in cleaned if key not in FIELD_MAP_KEYS)
+    if unknown:
+        raise IngestError(
+            f"unknown field map key(s): {', '.join(unknown)}; "
+            f"expected {', '.join(FIELD_MAP_KEYS)} "
+            "(e.g. input=usage.in,output=usage.out)"
+        )
+    if "input" not in cleaned and "output" not in cleaned:
+        raise IngestError(
+            "field map needs input and/or output "
+            "(e.g. input=usage.in,output=usage.out); "
+            "model/cache fields alone meter no tokens"
+        )
+    return cleaned
+
+
 def parse_generic(line: object, field_map: dict[str, str]) -> _Record | None:
     """Parse a line using a caller-supplied dot-path ``field_map``.
 
-    Recognised keys: ``input``, ``output`` (required-ish — at least one must
-    resolve), ``model``, ``cache_read``, ``cache_write``. Missing paths read as
-    zero rather than failing, so a minimal map of ``input``/``output`` works.
+    Recognised keys: ``input``, ``output`` (at least one must be mapped),
+    ``model``, ``cache_read``, ``cache_write``. Unknown keys are refused
+    rather than ignored, so a typo like ``inputs=`` cannot silently meter
+    nothing — or only the other side. Missing paths read as zero rather
+    than failing, so a minimal map of ``input``/``output`` works.
     """
     if not field_map:
         raise IngestError(
             "generic format needs a field map, e.g. --map input=usage.in,output=usage.out"
         )
+    field_map = _validate_field_map(field_map)
     payload = _loads(line)
     if payload is None:
         return None
@@ -317,7 +354,7 @@ def _parse_field_map(spec: str | dict | None) -> dict[str, str]:
     if not spec:
         return {}
     if isinstance(spec, dict):
-        return {str(k): str(v) for k, v in spec.items()}
+        return _validate_field_map(spec)
     mapping: dict[str, str] = {}
     for chunk in str(spec).split(","):
         item = chunk.strip()
@@ -332,12 +369,14 @@ def _parse_field_map(spec: str | dict | None) -> dict[str, str]:
         path = path.strip()
         if not key or not path:
             raise IngestError(f"field map entry {item!r} is missing a key or a path")
+        if key in mapping:
+            raise IngestError(f"field map key {key!r} is given twice")
         mapping[key] = path
     if not mapping:
         raise IngestError(
             "field map is empty; expected entries like input=usage.in,output=usage.out"
         )
-    return mapping
+    return _validate_field_map(mapping)
 
 
 def _unknown_shape_error(path: Path, sample: object = None) -> IngestError:
@@ -405,6 +444,11 @@ def ingest_file(
     if chosen == "generic" and not field_map:
         raise IngestError(
             "generic format needs a field map, e.g. --map input=usage.in,output=usage.out"
+        )
+    if chosen != "generic" and field_map:
+        raise IngestError(
+            "a field map only applies to the generic shape; "
+            "pass --shape generic or drop the field map"
         )
 
     mapping = _parse_field_map(field_map)
@@ -528,6 +572,7 @@ def ingest_file(
 __all__ = [
     "DETECT_WINDOW",
     "EXPECTED_FIELDS",
+    "FIELD_MAP_KEYS",
     "SHAPES",
     "UNKNOWN_LABEL",
     "detect_shape",
