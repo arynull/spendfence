@@ -94,3 +94,74 @@ def test_valid_timestamp_is_kept(tmp_path):
     assert (written, skipped) == (1, 0)
     record = json.loads(ledger.read_text(encoding="utf-8"))
     assert record["ts"] == "2026-10-02T09:00:00Z"
+
+
+VENDOR = '{"engine": "gpt-4o", "usage": {"in": 1000, "out": 100}}'
+
+
+@pytest.mark.parametrize(
+    "field_map",
+    [
+        "inputs=usage.in,outputs=usage.out,model=engine",
+        "inputs=usage.in,output=usage.out,model=engine",
+        "input=usage.in,output=usage.out,cached=usage.cached",
+        "model=engine",
+        "cache_read=usage.cached",
+        "input=usage.in,input=usage.other,output=usage.out",
+        {"inputs": "usage.in", "output": "usage.out"},
+        {"input": "", "output": "usage.out"},
+    ],
+)
+def test_invalid_field_map_is_refused(tmp_path, field_map):
+    log = tmp_path / "vendor.log"
+    log.write_text(f"{VENDOR}\n", encoding="utf-8")
+    ledger = tmp_path / "ledger.jsonl"
+
+    with pytest.raises(IngestError, match="field map"):
+        ingest_file(log, shape="generic", field_map=field_map, ledger_path=ledger)
+
+    assert not ledger.exists() or ledger.read_text(encoding="utf-8") == ""
+
+
+def test_field_map_without_generic_shape_is_refused(tmp_path):
+    log = tmp_path / "log.jsonl"
+    log.write_text(f"{GOOD}\n", encoding="utf-8")
+
+    with pytest.raises(IngestError, match="only applies to the generic shape"):
+        ingest_file(
+            log,
+            field_map="input=usage.in,output=usage.out",
+            ledger_path=tmp_path / "ledger.jsonl",
+        )
+
+
+def test_generic_field_map_still_meters(tmp_path):
+    log = tmp_path / "vendor.log"
+    log.write_text(f"{VENDOR}\n", encoding="utf-8")
+    ledger = tmp_path / "ledger.jsonl"
+
+    written, skipped = ingest_file(
+        log,
+        shape="generic",
+        field_map="input=usage.in,output=usage.out,model=engine",
+        ledger_path=ledger,
+    )
+
+    assert (written, skipped) == (1, 0)
+    record = json.loads(ledger.read_text(encoding="utf-8"))
+    assert record["input_tokens"] == 1000
+    assert record["output_tokens"] == 100
+
+
+def test_input_only_field_map_still_meters(tmp_path):
+    log = tmp_path / "vendor.log"
+    log.write_text(f"{VENDOR}\n", encoding="utf-8")
+
+    written, skipped = ingest_file(
+        log,
+        shape="generic",
+        field_map={"input": "usage.in", "model": "engine"},
+        ledger_path=tmp_path / "ledger.jsonl",
+    )
+
+    assert (written, skipped) == (1, 0)
