@@ -145,7 +145,10 @@ def normalize_key(scope: str, key: object) -> str:
 
 def _validate_cap(cap_usd: object) -> Decimal:
     dec = _to_decimal(cap_usd, what="cap")
-    cents = dec.quantize(_CENT, rounding=ROUND_HALF_UP)
+    try:
+        cents = dec.quantize(_CENT, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise BudgetError(f"cap is out of range: {dec}") from None
     # Quantize before validating: a sub-cent cap would otherwise be stored as
     # "0.00" and fail to re-read on the very next load.
     if cents <= 0:
