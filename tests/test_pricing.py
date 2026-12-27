@@ -4,7 +4,13 @@ from decimal import Decimal
 import pytest
 
 from spendfence.errors import PricingError
-from spendfence.pricing import cost_usd, load_pricing, user_overrides
+from spendfence.pricing import (
+    cost_usd,
+    format_usd,
+    load_pricing,
+    save_pricing,
+    user_overrides,
+)
 
 
 def write_pricing(tmp_path, payload):
@@ -89,3 +95,20 @@ def test_non_finite_price_is_rejected(tmp_path, bad):
 
     with pytest.raises(PricingError, match="finite"):
         load_pricing(path)
+
+
+@pytest.mark.parametrize("price", ["1e999", "1e-999"])
+def test_out_of_range_price_is_not_saved(tmp_path, price):
+    path = tmp_path / "pricing.json"
+
+    with pytest.raises(PricingError, match="out of range"):
+        save_pricing(
+            path,
+            {"my-model": {"input_per_1m": Decimal(price), "output_per_1m": 1}},
+        )
+    assert not path.exists()
+
+
+def test_out_of_range_amount_is_a_clean_error():
+    with pytest.raises(PricingError, match="out of range"):
+        format_usd(Decimal("1e999"))

@@ -19,6 +19,7 @@ places (half-up), so the same tokens + same table always produce the same cents.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -377,7 +378,12 @@ def save_pricing(
                 raise PricingError(
                     f"pricing for {model}: {field} cannot be negative ({dec})"
                 )
-            payload[str(model)][str(field)] = float(dec)
+            stored = float(dec)
+            if not math.isfinite(stored) or (dec and not stored):
+                raise PricingError(
+                    f"pricing for {model}: {field} is out of range ({dec})"
+                )
+            payload[str(model)][str(field)] = stored
 
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
@@ -494,7 +500,10 @@ def format_usd(amount: Decimal | float | str, places: int = 2) -> str:
     """Render a dollar amount with a fixed number of places (no ``$``)."""
     value = _to_decimal(amount, what="amount")
     quant = Decimal(1).scaleb(-places)
-    return f"{value.quantize(quant, rounding=ROUND_HALF_UP):f}"
+    try:
+        return f"{value.quantize(quant, rounding=ROUND_HALF_UP):f}"
+    except InvalidOperation:
+        raise PricingError(f"amount is out of range: {value}") from None
 
 
 __all__ = [
