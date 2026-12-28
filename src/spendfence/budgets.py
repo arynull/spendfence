@@ -202,7 +202,26 @@ def _load(path: str | os.PathLike[str]) -> list[dict]:
 
     rows: object
     if isinstance(payload, dict):
-        rows = payload.get("budgets", [])
+        unknown = sorted(set(payload) - {"version", "budgets"})
+        if unknown:
+            raise BudgetError(
+                f"budgets file {target} has unknown key(s) {', '.join(unknown)}; "
+                "expected 'version' and 'budgets'"
+            )
+        if "version" in payload and (
+            not isinstance(payload["version"], int)
+            or isinstance(payload["version"], bool)
+            or payload["version"] != _VERSION
+        ):
+            raise BudgetError(
+                f"budgets file {target} has unsupported version "
+                f"{payload['version']!r}; expected {_VERSION}"
+            )
+        if "budgets" not in payload:
+            raise BudgetError(
+                f"budgets file {target} must contain a JSON object with a 'budgets' list"
+            )
+        rows = payload["budgets"]
     elif isinstance(payload, list):
         rows = payload
     else:
@@ -219,6 +238,12 @@ def _load(path: str | os.PathLike[str]) -> list[dict]:
         if not isinstance(row, dict):
             raise BudgetError(
                 f"budgets file {target} contains an entry that is not a JSON object"
+            )
+        unknown = sorted(set(row) - {"scope", "key", "cap_usd", "warn_pct"})
+        if unknown:
+            raise BudgetError(
+                f"budgets file {target} has a budget with unknown key(s) "
+                f"{', '.join(unknown)}; expected scope, key, cap_usd, warn_pct"
             )
         scope = normalize_scope(row.get("scope"))
         key = normalize_key(scope, row.get("key", GLOBAL_KEY))
