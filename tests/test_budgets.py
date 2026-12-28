@@ -58,3 +58,44 @@ def test_out_of_range_cap_in_file_is_a_clean_error(tmp_path):
 
     with pytest.raises(BudgetError, match="out of range"):
         list_budgets(path)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"version": 1, "budget": [{"scope": "global", "key": "", "cap_usd": "1.00"}]},
+        {"version": 1},
+        {},
+        {"version": 2, "budgets": []},
+        {
+            "version": 1,
+            "budgets": [
+                {"scope": "global", "key": "", "cap_usd": "1.00", "warn-pct": 10}
+            ],
+        },
+    ],
+)
+def test_typo_in_budgets_file_is_rejected(tmp_path, payload):
+    path = tmp_path / "budgets.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(BudgetError):
+        list_budgets(path)
+
+
+def test_valid_budgets_file_still_loads(tmp_path):
+    path = tmp_path / "budgets.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "budgets": [
+                    {"scope": "global", "key": "", "cap_usd": "1.00", "warn_pct": 50}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    budgets = list_budgets(path)
+    assert budgets[0]["warn_pct"] == 50
