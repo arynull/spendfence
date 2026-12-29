@@ -8,7 +8,8 @@ an error naming the field it was looking for rather than writing
 plausible-looking zeroes.
 
 Records that cannot be interpreted (a truncated JSON line, a usage block with no
-token counts) are counted as skipped and reported, not fatal. Cost is computed
+token counts, a token count that is not a number) are counted as skipped and
+reported, not fatal — never metered with the unreadable side read as zero. Cost is computed
 per record at ingest time from the pricing table as it stands *now*, and stored
 in the record next to the token counts — every dollar figure in a report is
 therefore traceable to the line of the log that produced it.
@@ -101,6 +102,10 @@ def _as_int(value: object) -> int | None:
     return None
 
 
+def _unreadable_count(value: object) -> bool:
+    return value is not None and _as_int(value) is None
+
+
 def _count(record: _Record, name: str) -> int:
     """Read a token count off a parsed record, treating junk as zero."""
     count = _as_int(record.get(name))
@@ -171,6 +176,16 @@ def parse_claude_code(line: object) -> _Record | None:
     usage = _dig(payload, "message.usage")
     if not isinstance(usage, dict):
         return None
+    if any(
+        _unreadable_count(usage.get(name))
+        for name in (
+            "input_tokens",
+            "output_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        )
+    ):
+        return None
     input_tokens = _as_int(usage.get("input_tokens"))
     output_tokens = _as_int(usage.get("output_tokens"))
     if input_tokens is None and output_tokens is None:
@@ -195,6 +210,11 @@ def parse_codex(line: object) -> _Record | None:
         return None
     usage = payload.get("usage")
     if not isinstance(usage, dict):
+        return None
+    if any(
+        _unreadable_count(usage.get(name))
+        for name in ("input_tokens", "output_tokens", "cached_input_tokens")
+    ):
         return None
     input_tokens = _as_int(usage.get("input_tokens"))
     output_tokens = _as_int(usage.get("output_tokens"))
@@ -227,6 +247,15 @@ def parse_openai(line: object) -> _Record | None:
         return None
     usage = payload.get("usage")
     if not isinstance(usage, dict):
+        return None
+    if any(
+        _unreadable_count(value)
+        for value in (
+            usage.get("prompt_tokens"),
+            usage.get("completion_tokens"),
+            _dig(usage, "prompt_tokens_details.cached_tokens"),
+        )
+    ):
         return None
     input_tokens = _as_int(usage.get("prompt_tokens"))
     output_tokens = _as_int(usage.get("completion_tokens"))
@@ -294,26 +323,21 @@ def parse_generic(line: object, field_map: dict[str, str]) -> _Record | None:
     if payload is None:
         return None
 
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    for target, paths in (("input", ("input",)), ("output", ("output",))):
-        value = None
-        for key in paths:
-            path = field_map.get(key)
-            if path:
-                value = _dig(payload, path)
-                break
-        count = _as_int(value)
-        if target == "input":
-            input_tokens = count
-        else:
-            output_tokens = count
+    mapped = {
+        name: _dig(payload, path)
+        for name, path in field_map.items()
+        if name != "model"
+    }
+    if any(_unreadable_count(value) for value in mapped.values()):
+        return None
+
+    input_tokens = _as_int(mapped.get("input"))
+    output_tokens = _as_int(mapped.get("output"))
     if input_tokens is None and output_tokens is None:
         return None
 
     def optional(name: str) -> int | None:
-        path = field_map.get(name)
-        return _as_int(_dig(payload, path)) if path else None
+        return _as_int(mapped.get(name))
 
     model_path = field_map.get("model")
     model = _dig(payload, model_path) if model_path else None
@@ -521,7 +545,7 @@ def ingest_file(
             record = parser(payload)
             if record is None:
                 skipped += 1
-                note(f"line {line_number}: no token usage fields")
+                note(f"line {line_number}: no readable token usage")
                 continue
 
             model = _model_of(record)
