@@ -3,7 +3,13 @@ import json
 import pytest
 
 from spendfence.errors import IngestError, PricingError
-from spendfence.ingest import ingest_file, parse_codex, parse_openai
+from spendfence.ingest import (
+    ingest_file,
+    parse_claude_code,
+    parse_codex,
+    parse_generic,
+    parse_openai,
+)
 
 GOOD = '{"model": "gpt-4o", "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}'
 BAD = '{"model": "no-such-model", "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}'
@@ -165,3 +171,36 @@ def test_input_only_field_map_still_meters(tmp_path):
     )
 
     assert (written, skipped) == (1, 0)
+
+
+def test_junk_token_count_is_skipped_not_metered_as_zero(tmp_path):
+    junk = (
+        '{"model": "gpt-4o", "usage": '
+        '{"prompt_tokens": "lots", "completion_tokens": 100}}'
+    )
+    log = tmp_path / "log.jsonl"
+    log.write_text(f"{GOOD}\n{junk}\n{GOOD}\n", encoding="utf-8")
+    ledger = tmp_path / "ledger.jsonl"
+    errors = []
+
+    written, skipped = ingest_file(log, ledger_path=ledger, errors_out=errors)
+
+    assert (written, skipped) == (2, 1)
+    assert errors == ["line 2: no readable token usage"]
+    records = [json.loads(line) for line in ledger.read_text().splitlines()]
+    assert [record["input_tokens"] for record in records] == [1000, 1000]
+
+
+def test_junk_cache_count_makes_the_line_unreadable():
+    claude = parse_claude_code(
+        {"message": {"model": "claude-sonnet-4", "usage": {
+            "input_tokens": 1000, "output_tokens": 100,
+            "cache_read_input_tokens": "lots"}}}
+    )
+    assert claude is None
+
+    generic = parse_generic(
+        {"engine": "gpt-4o", "usage": {"in": "lots", "out": 100}},
+        {"input": "usage.in", "output": "usage.out", "model": "engine"},
+    )
+    assert generic is None
