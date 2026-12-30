@@ -369,11 +369,13 @@ def read_records(path: str | os.PathLike[str]) -> list[dict]:
 
 
 def verify(path: str | os.PathLike[str]) -> tuple[bool, int]:
-    """Check the hash chain.
+    """Check the hash chain and each record's schema.
 
     Returns ``(True, -1)`` when every record checks out, or ``(False, index)``
     with the 0-based index of the first record that does not — index 1 means
-    the second line is where the chain first goes wrong. A missing or empty
+    the second line is where the ledger first goes wrong. A record whose hash
+    was recomputed over invalid fields (a negative cost, an unparseable
+    timestamp) fails here too, so no caller can trust it. A missing or empty
     ledger is intact.
     """
     target = Path(path)
@@ -400,6 +402,8 @@ def verify(path: str | os.PathLike[str]) -> tuple[bool, int]:
                 if record.get("prev_hash") != prev:
                     return False, index
                 if record.get("hash") != record_digest(prev, payload):
+                    return False, index
+                if validate_record(record):
                     return False, index
                 prev = record["hash"]
                 index += 1
