@@ -806,9 +806,23 @@ def cmd_verify(args: argparse.Namespace) -> int:
     failures: list[dict] = []
     records: list[dict] = []
     if not intact:
-        failures.append(
-            {"record": index + 1, "reason": "hash chain broken at this record"}
-        )
+        reason = "hash chain broken at this record"
+        try:
+            lines = [
+                line
+                for line in ledger_file.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines()
+                if line.strip()
+            ]
+            bad = json.loads(lines[index])
+            if isinstance(bad, dict):
+                reasons = ledger_mod.validate_record(bad)
+                if reasons:
+                    reason = reasons[0]
+        except (OSError, IndexError, json.JSONDecodeError):
+            pass
+        failures.append({"record": index + 1, "reason": reason})
         try:
             records = ledger_mod.read_records(ledger_file)
         except OSError:
