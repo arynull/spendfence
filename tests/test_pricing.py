@@ -37,6 +37,41 @@ def test_unknown_field_alongside_valid_ones_is_rejected(tmp_path):
         user_overrides(path)
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"gpt-4o": 5},
+        {"gpt-4o": 5, "claude-sonnet-4": {"input_per_1m": 99}},
+        {"models": "oops"},
+        {
+            "models": {"gpt-4o": {"input_per_1m": 99}},
+            "claude-sonnet-4": {"input_per_1m": 1},
+        },
+    ],
+)
+def test_mistyped_pricing_entry_is_not_dropped_to_defaults(tmp_path, payload):
+    path = write_pricing(tmp_path, payload)
+
+    with pytest.raises(PricingError):
+        load_pricing(path)
+    with pytest.raises(PricingError):
+        user_overrides(path)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"version": 1, "gpt-4o": {"input_per_1m": 99}},
+        {"version": 1, "models": {"gpt-4o": {"input_per_1m": 99}}},
+        {"models": {"gpt-4o": {"input_per_1m": 99}}},
+    ],
+)
+def test_pricing_wrapper_forms_still_load(tmp_path, payload):
+    path = write_pricing(tmp_path, payload)
+
+    assert load_pricing(path)["gpt-4o"]["input_per_1m"] == Decimal(99)
+
+
 def test_empty_pricing_row_is_rejected(tmp_path):
     path = write_pricing(tmp_path, {"my-model": {}})
 

@@ -257,11 +257,23 @@ def _read_pricing_entries(
         )
 
     # Accept either a bare {model: prices} object or a wrapped {"models": {...}}.
-    if isinstance(payload.get("models"), dict):
+    # A scalar "version" is wrapper metadata; any other non-object entry is a
+    # mistyped model row and must fail loudly instead of metering at defaults.
+    if "models" in payload:
+        if not isinstance(payload["models"], dict):
+            raise PricingError(
+                f"pricing file {pricing_file}: 'models' must be a JSON object "
+                "of model names"
+            )
+        extra = sorted(set(payload) - {"models", "version"})
+        if extra:
+            raise PricingError(
+                f"pricing file {pricing_file} has unexpected key(s) "
+                f"{', '.join(extra)} alongside 'models'"
+            )
         payload = payload["models"]
-    elif any(not isinstance(v, dict) for v in payload.values()) and payload:
-        # Tolerate a {"version": 1, ...} style wrapper by ignoring scalar keys.
-        payload = {k: v for k, v in payload.items() if isinstance(v, dict)}
+    elif not isinstance(payload.get("version"), dict):
+        payload = {k: v for k, v in payload.items() if k != "version"}
     if not payload:
         return {}
 
