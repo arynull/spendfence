@@ -480,10 +480,14 @@ def ingest_file(
     target_ledger = state.ledger_path() if ledger_path is None else ledger_path
 
     session_label = (
-        session if isinstance(session, str) and session.strip() else UNKNOWN_LABEL
+        session.strip()
+        if isinstance(session, str) and session.strip()
+        else UNKNOWN_LABEL
     )
     project_label = (
-        project if isinstance(project, str) and project.strip() else UNKNOWN_LABEL
+        project.strip()
+        if isinstance(project, str) and project.strip()
+        else UNKNOWN_LABEL
     )
 
     def note(message: str) -> None:
