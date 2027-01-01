@@ -219,6 +219,12 @@ def _budget_label(budget: dict) -> str:
     return f"{budget['scope']}:{key}" if key else budget["scope"]
 
 
+def _label(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()
+
+
 # --------------------------------------------------------------------------
 # Ledger access
 # --------------------------------------------------------------------------
@@ -260,6 +266,8 @@ def _applicable_budgets(
     ``--session`` given, a day budget for a date other than today, a week
     budget for a week other than this week, or a month budget for a month other than this month (you cannot retroactively breach yesterday's cap).
     """
+    session = _label(session)
+    project = _label(project)
     pairs: list[tuple[dict, Decimal]] = []
     for budget in configured:
         scope = budget["scope"]
@@ -267,11 +275,11 @@ def _applicable_budgets(
         if scope == "session":
             if not session or key != session:
                 continue
-            spend = _sum_cost(r for r in records if r.get("session") == session)
+            spend = _sum_cost(r for r in records if _label(r.get("session")) == session)
         elif scope == "project":
             if not project or key != project:
                 continue
-            spend = _sum_cost(r for r in records if r.get("project") == project)
+            spend = _sum_cost(r for r in records if _label(r.get("project")) == project)
         elif scope == "day":
             if key != today:
                 continue
@@ -466,8 +474,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     this_month = now.strftime("%Y-%m")
 
     # status always shows the global picture, using defaults when nothing was named.
-    session = args.session
-    project = args.project
+    session = _label(args.session)
+    project = _label(args.project)
     configured = budgets_mod.list_budgets(state.budgets_path())
     pairs = _applicable_budgets(
         configured,
@@ -481,7 +489,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     if not pairs and configured:
         _err("note: no configured budget applies here (pass --session / --project)")
 
-    session_records = [r for r in records if session and r.get("session") == session]
+    session_records = [
+        r for r in records if session and _label(r.get("session")) == session
+    ]
     if session:
         burn = _burn_rate(session_records)
         burn_scope = f"session {session}"
@@ -513,9 +523,9 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     by_session: dict[str, Decimal] = {}
     for record in records:
-        if project and record.get("project") != project:
+        if project and _label(record.get("project")) != project:
             continue
-        name = str(record.get("session") or "unknown")
+        name = _label(record.get("session")) or "unknown"
         by_session[name] = by_session.get(name, Decimal(0)) + ledger_mod.record_cost(
             record
         )
@@ -546,15 +556,16 @@ def cmd_report(args: argparse.Namespace) -> int:
             if (_parse_ts(r.get("ts")) or datetime.min.replace(tzinfo=timezone.utc))
             >= cutoff
         ]
-    if args.project:
-        records = [r for r in records if r.get("project") == args.project]
+    project = _label(args.project)
+    if project:
+        records = [r for r in records if _label(r.get("project")) == project]
 
     by_session: dict[str, Decimal] = {}
     by_model: dict[str, Decimal] = {}
     by_day: dict[str, Decimal] = {}
     for record in records:
         cost = ledger_mod.record_cost(record)
-        session = str(record.get("session") or "unknown")
+        session = _label(record.get("session")) or "unknown"
         model = str(record.get("model") or pricing_mod.DEFAULT_MODEL)
         day = _day_of(record) or "unknown"
         by_session[session] = by_session.get(session, Decimal(0)) + cost
@@ -577,7 +588,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         return EXIT_OK
 
     window = args.since or "all time"
-    scope = f"project {args.project}" if args.project else "all projects"
+    scope = f"project {project}" if project else "all projects"
     _out(f"spend report — {scope} — last {window}")
     _out(f"total: ${_usd(total, 6)}  across {len(records)} record(s)")
 
