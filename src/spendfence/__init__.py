@@ -5,6 +5,6 @@ The package is deliberately import-light: submodules are imported explicitly
 modules it does not touch.
 """
 
-__version__ = "0.3.12"
+__version__ = "0.3.13"
 
 __all__ = ["__version__"]
