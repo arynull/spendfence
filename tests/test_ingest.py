@@ -191,6 +191,17 @@ def test_junk_token_count_is_skipped_not_metered_as_zero(tmp_path):
     assert [record["input_tokens"] for record in records] == [1000, 1000]
 
 
+def test_utf8_bom_does_not_drop_the_first_record(tmp_path):
+    log = tmp_path / "log.jsonl"
+    log.write_bytes(b"\xef\xbb\xbf" + f"{GOOD}\n{GOOD}\n".encode())
+    ledger = tmp_path / "ledger.jsonl"
+
+    written, skipped = ingest_file(log, ledger_path=ledger)
+
+    assert (written, skipped) == (2, 0)
+    assert len(ledger.read_text(encoding="utf-8").splitlines()) == 2
+
+
 def test_junk_cache_count_makes_the_line_unreadable():
     claude = parse_claude_code(
         {"message": {"model": "claude-sonnet-4", "usage": {

@@ -419,7 +419,7 @@ def iter_log_lines(path: str | os.PathLike[str]) -> Iterator[str]:
     """Stream a log file line by line (never loads the whole file)."""
     target = Path(path)
     try:
-        with open(target, "r", encoding="utf-8", errors="replace") as handle:
+        with open(target, "r", encoding="utf-8-sig", errors="replace") as handle:
             yield from handle
     except FileNotFoundError:
         raise IngestError(f"log file not found: {target}") from None
